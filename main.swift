@@ -5,6 +5,7 @@ import IOKit
 import IOKit.hid
 import IOBluetooth
 import os
+import UserNotifications
 
 // MARK: - Persistent DualSense Raw HID Monitor
 
@@ -1805,6 +1806,53 @@ enum LaunchAgentManager {
     }
 }
 
+@MainActor
+final class ControllerNotifications: NSObject, UNUserNotificationCenterDelegate {
+    private static let delegate = ControllerNotifications()
+    private static let center = UNUserNotificationCenter.current()
+    private static var permissionRequest: Task<Void, Never>?
+
+    static func requestPermission() {
+        center.delegate = delegate
+        permissionRequest = Task {
+            do {
+                _ = try await center.requestAuthorization(options: [.alert, .sound])
+            } catch {
+                logError(error)
+            }
+        }
+    }
+
+    static func send(title: String, body: String) {
+        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        Task {
+            await permissionRequest?.value
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.sound = .default
+            let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+            do {
+                try await center.add(request)
+            } catch {
+                logError(error)
+            }
+        }
+    }
+
+    private static func logError(_ error: Error) {
+        Logger(subsystem: "com.drago.DS5Bar", category: "notifications")
+            .error("Notification error: \(error.localizedDescription)")
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
+    }
+}
+
 // MARK: - Non-Activating Floating HUD
 
 @MainActor
@@ -1847,31 +1895,6 @@ final class FloatingHUD {
                 Text(info.batteryPercent.map { "\($0)%" } ?? "--")
                     .font(.system(size: 13, weight: .bold).monospacedDigit())
                     .foregroundColor(info.batteryAccentColor)
-            }
-        }
-        present(content: content, onTap: onTap)
-    }
-
-    static func showLowBattery(name: String, percent: Int, onTap: @escaping () -> Void) {
-        let content = HStack(spacing: 10) {
-            Image(systemName: "gamecontroller.fill")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(.primary)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("\(name) 电量低")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundColor(.primary)
-                Text("剩余 \(percent)%，请及时充电")
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
-            }
-            Spacer(minLength: 4)
-            HStack(spacing: 3) {
-                Image(systemName: "battery.25percent")
-                    .foregroundColor(Color(red: 1.0, green: 0.27, blue: 0.23))
-                Text("\(percent)%")
-                    .font(.system(size: 12, weight: .bold).monospacedDigit())
-                    .foregroundColor(Color(red: 1.0, green: 0.35, blue: 0.30))
             }
         }
         present(content: content, onTap: onTap)
@@ -2399,6 +2422,7 @@ final class ControllerManager: ObservableObject {
     private var learnedMinutesPer10Pct: Double?
     private var announcedConnectIDs: Set<ObjectIdentifier> = []
     private var notifiedLowBattery: Set<ObjectIdentifier> = []
+    private var chargingControllerIDs: Set<ObjectIdentifier> = []
     private var pollTimer: Timer?
     private var effectTimer: Timer?
     private var hardwarePreviewTimer: Timer?
@@ -3262,13 +3286,22 @@ final class ControllerManager: ObservableObject {
                 }
             }
 
-            if info.batteryState == .charging || info.batteryState == .full {
-                notifiedLowBattery.remove(oid)
-            } else if lowBatteryAlertEnabled, let p = info.batteryPercent, p <= 20, !notifiedLowBattery.contains(oid) {
-                notifiedLowBattery.insert(oid)
-                FloatingHUD.showLowBattery(name: info.name, percent: p) { [weak self] in
-                    self?.onOpenPopoverRequested?()
+            if info.batteryState == .charging {
+                chargingControllerIDs.insert(oid)
+            } else if info.batteryState == .full {
+                if chargingControllerIDs.remove(oid) != nil {
+                    ControllerNotifications.send(title: "\(info.name) 已充满", body: "手柄充电完成。")
                 }
+            } else if info.batteryState == .discharging {
+                chargingControllerIDs.remove(oid)
+            }
+
+            if info.batteryState == .charging || info.batteryState == .full ||
+                info.batteryPercent.map({ $0 > 20 }) == true {
+                notifiedLowBattery.remove(oid)
+            } else if lowBatteryAlertEnabled, let percent = info.batteryPercent,
+                      notifiedLowBattery.insert(oid).inserted {
+                ControllerNotifications.send(title: "\(info.name) 电量低", body: "剩余 \(percent)%，请及时充电。")
             }
 
             if wirelessIdleDisconnectMinutes > 0,
@@ -3290,6 +3323,10 @@ final class ControllerManager: ObservableObject {
 
         var hadDisconnect = false
         for existingID in Array(connectedDates.keys) where !activeIDs.contains(existingID) {
+            if let disconnected = controllers.first(where: { $0.id == existingID }) {
+                ControllerNotifications.send(title: "\(disconnected.name) 已断开", body: "手柄与 Mac 的连接已断开。")
+            }
+            chargingControllerIDs.remove(existingID)
             connectedDates.removeValue(forKey: existingID)
             lastDischargeSample.removeValue(forKey: existingID)
             lastWirelessPercent.removeValue(forKey: existingID)
@@ -4833,7 +4870,7 @@ struct PopoverView: View {
                 SettingToggleRow(title: "菜单栏显示电量", isOn: $manager.showPercentInMenuBar)
                 SettingToggleRow(title: "未连接时隐藏菜单栏图标", isOn: $manager.hideWhenDisconnected)
                 SettingToggleRow(title: "连接手柄时弹出悬浮窗", isOn: $manager.showConnectHUDEnabled)
-                SettingToggleRow(title: "低电量悬浮提醒 (≤20%)", isOn: $manager.lowBatteryAlertEnabled)
+                SettingToggleRow(title: "低电量系统通知 (≤20%)", isOn: $manager.lowBatteryAlertEnabled)
                 SettingToggleRow(title: "游戏分布仅识别游戏应用", isOn: $manager.onlyRecordGameApps)
                 HStack {
                     Text("无线空置自动断连")
@@ -5231,6 +5268,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            ControllerNotifications.requestPermission()
+        }
         manager = ControllerManager()
         manager.onStatusChange = { [weak self] in
             self?.updateStatusItem()
