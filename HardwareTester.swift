@@ -1276,7 +1276,8 @@ struct HardwareTesterView: View {
                 Text(primaryController?.name ?? "未连接 DualSense 手柄")
                     .font(.system(size: 14.5, weight: .bold))
                     .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .truncationMode(.tail)
+                    .help(primaryController?.name ?? "未连接 DualSense 手柄")
                 if let c = primaryController {
                     statusPill(c.transport, color: c.transport.contains("USB") ? .blue : .indigo)
                     if let pct = c.batteryPercent {
@@ -1328,69 +1329,17 @@ struct HardwareTesterView: View {
             }
             .frame(minHeight: 24)
 
-            HStack(spacing: 12) {
-                HStack(spacing: 10) {
-                    if let sn = preview.factoryInfo?.serialNumber, !sn.isEmpty {
-                        Text("S/N: \(sn)")
-                            .font(.system(size: 11).monospacedDigit())
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                    if let board = preview.factoryInfo?.boardVersion {
-                        Text(board)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                    if let color = preview.factoryInfo?.colorName {
-                        Text(color)
-                            .font(.system(size: 11))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                    if primaryController != nil {
-                        HardwareTesterHeaderPeripheralsView(live: live)
-                    }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    controllerDetails
+                    Spacer(minLength: 8)
+                    testerTabs(selection: tabBinding)
                 }
-
-                Spacer(minLength: 8)
-
-                if manager.uiStyle == .liquidGlass {
-                    DS5GlassGroup(style: .liquidGlass, spacing: 6) {
-                        HStack(spacing: 6) {
-                            ForEach(HardwareTesterTab.allCases) { tab in
-                                let isSelected = preview.testerSelectedTab == tab
-                                Button {
-                                    manager.selectTesterTab(tab)
-                                } label: {
-                                    Label(tab.title, systemImage: tab.systemImage)
-                                        .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
-                                        .lineLimit(1)
-                                        .fixedSize()
-                                        .padding(.horizontal, 11)
-                                        .padding(.vertical, 5.5)
-                                        .ds5GlassChip(style: .liquidGlass, selected: isSelected)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                } else {
-                    Picker("", selection: tabBinding) {
-                        ForEach(HardwareTesterTab.allCases) { tab in
-                            Label(tab.title, systemImage: tab.systemImage).tag(tab)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .frame(width: 380)
-                    .fixedSize()
+                VStack(alignment: .leading, spacing: 8) {
+                    controllerDetails
+                    testerTabs(selection: tabBinding)
                 }
             }
-            .frame(minHeight: 24)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -1403,6 +1352,71 @@ struct HardwareTesterView: View {
                 }
             }
         )
+    }
+
+    private var controllerDetails: some View {
+        HStack(spacing: 10) {
+            if let sn = preview.factoryInfo?.serialNumber, !sn.isEmpty {
+                Text("S/N: \(sn)")
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            if let board = preview.factoryInfo?.boardVersion {
+                Text(board)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            if let color = preview.factoryInfo?.colorName {
+                Text(color)
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            if primaryController != nil {
+                HardwareTesterHeaderPeripheralsView(live: live)
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    @ViewBuilder
+    private func testerTabs(selection: Binding<HardwareTesterTab>) -> some View {
+        if manager.uiStyle == .liquidGlass {
+            DS5GlassGroup(style: .liquidGlass, spacing: 6) {
+                HStack(spacing: 6) {
+                    ForEach(HardwareTesterTab.allCases) { tab in
+                        let isSelected = preview.testerSelectedTab == tab
+                        Button {
+                            manager.selectTesterTab(tab)
+                        } label: {
+                            Label(tab.title, systemImage: tab.systemImage)
+                                .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                                .lineLimit(1)
+                                .fixedSize()
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 5.5)
+                                .ds5GlassChip(style: .liquidGlass, selected: isSelected)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        } else {
+            Picker("", selection: selection) {
+                ForEach(HardwareTesterTab.allCases) { tab in
+                    Label(tab.title, systemImage: tab.systemImage).tag(tab)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .frame(width: 380)
+            .fixedSize()
+        }
     }
 
     private func statusPill(_ text: String, color: Color) -> some View {
