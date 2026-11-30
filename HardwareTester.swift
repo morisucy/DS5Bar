@@ -33,44 +33,6 @@ enum AdaptiveTriggerMode: UInt8, CaseIterable, Identifiable {
     }
 }
 
-enum PlayerLEDPattern: UInt8, CaseIterable, Identifiable {
-    case off = 0x00
-    case p1 = 0x04
-    case p2 = 0x0A
-    case p3 = 0x15
-    case p4 = 0x1B
-    case all = 0x1F
-
-    var id: UInt8 { rawValue }
-
-    var title: String {
-        switch self {
-        case .off: return "关"
-        case .p1: return "1"
-        case .p2: return "2"
-        case .p3: return "3"
-        case .p4: return "4"
-        case .all: return "全亮"
-        }
-    }
-}
-
-enum PlayerLEDBrightnessLevel: UInt8, CaseIterable, Identifiable {
-    case high = 0
-    case medium = 1
-    case low = 2
-
-    var id: UInt8 { rawValue }
-
-    var title: String {
-        switch self {
-        case .high: return "高"
-        case .medium: return "中"
-        case .low: return "暗"
-        }
-    }
-}
-
 enum MuteLEDMode: UInt8, CaseIterable, Identifiable {
     case off = 0
     case on = 1
@@ -459,20 +421,6 @@ extension DualSenseHIDMonitor {
         var payload = [UInt8](repeating: 0, count: 47)
         payload[1] = 0x01 // validFlag1 bit 0
         payload[8] = mode
-        sendRawOutputPayload(payload, completion: completion)
-    }
-
-    func sendPlayerLEDs(_ pattern: UInt8, completion: ((String?) -> Void)? = nil) {
-        var payload = [UInt8](repeating: 0, count: 47)
-        payload[1] = 0x10 // validFlag1 bit 4
-        payload[43] = pattern
-        sendRawOutputPayload(payload, completion: completion)
-    }
-
-    func sendPlayerLEDBrightness(_ level: UInt8, completion: ((String?) -> Void)? = nil) {
-        var payload = [UInt8](repeating: 0, count: 47)
-        payload[38] = 0x01 // validFlag2 bit 0
-        payload[42] = level
         sendRawOutputPayload(payload, completion: completion)
     }
 
@@ -1231,6 +1179,7 @@ struct HardwareTesterView: View {
     var body: some View {
         VStack(spacing: 0) {
             headerBar
+                .fixedSize(horizontal: false, vertical: true)
             Divider()
 
             ScrollView(.vertical, showsIndicators: true) {
@@ -1342,7 +1291,8 @@ struct HardwareTesterView: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.top, 20)
+        .padding(.bottom, 10)
         .background(
             Group {
                 if manager.uiStyle == .liquidGlass {
@@ -1522,49 +1472,12 @@ struct HardwareTesterView: View {
                     }
                 }
 
-                testerCard(title: "玩家指示灯 & 静音按键灯", icon: "lightbulb.led.fill") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("玩家指示灯 (Player LED)")
-                                .font(.system(size: 11))
-                                .foregroundColor(.secondary)
-                            DS5GlassGroup(style: manager.uiStyle, spacing: 5) {
-                                HStack(spacing: 5) {
-                                    ForEach(PlayerLEDPattern.allCases) { pat in
-                                        selectablePill(pat.title, selected: preview.playerLED == pat) {
-                                            manager.applyPlayerLED(pat)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("玩家灯亮度")
-                                .font(.system(size: 11))
-                                .foregroundColor(.secondary)
-                            DS5GlassGroup(style: manager.uiStyle, spacing: 5) {
-                                HStack(spacing: 5) {
-                                    ForEach(PlayerLEDBrightnessLevel.allCases) { lvl in
-                                        selectablePill(lvl.title, selected: preview.playerLEDBrightness == lvl) {
-                                            manager.applyPlayerLEDBrightness(lvl)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("静音键指示灯")
-                                .font(.system(size: 11))
-                                .foregroundColor(.secondary)
-                            DS5GlassGroup(style: manager.uiStyle, spacing: 5) {
-                                HStack(spacing: 5) {
-                                    ForEach(MuteLEDMode.allCases) { mode in
-                                        selectablePill(mode.title, selected: preview.muteLED == mode) {
-                                            manager.applyMuteLED(mode)
-                                        }
-                                    }
+                testerCard(title: "静音键指示灯", icon: "lightbulb.led.fill") {
+                    DS5GlassGroup(style: manager.uiStyle, spacing: 5) {
+                        HStack(spacing: 5) {
+                            ForEach(MuteLEDMode.allCases) { mode in
+                                selectablePill(mode.title, selected: preview.muteLED == mode) {
+                                    manager.applyMuteLED(mode)
                                 }
                             }
                         }

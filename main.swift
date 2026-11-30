@@ -2053,8 +2053,6 @@ final class HardwarePreviewState: ObservableObject {
 
     @Published var rumbleHeavy: Int = 0
     @Published var rumbleSoft: Int = 0
-    @Published var playerLED: PlayerLEDPattern = .off
-    @Published var playerLEDBrightness: PlayerLEDBrightnessLevel = .high
     @Published var muteLED: MuteLEDMode = .off
 
     @Published var showQuickTriggerControls: Bool = false
@@ -3110,24 +3108,6 @@ final class ControllerManager: ObservableObject {
         applyRumble()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             self?.stopRumble()
-        }
-    }
-
-    func applyPlayerLED(_ pattern: PlayerLEDPattern) {
-        hardwarePreview.playerLED = pattern
-        hidMonitor.sendPlayerLEDs(pattern.rawValue) { [weak self] errMsg in
-            Task { @MainActor [weak self] in
-                self?.hardwarePreview.lastOutputError = errMsg
-            }
-        }
-    }
-
-    func applyPlayerLEDBrightness(_ level: PlayerLEDBrightnessLevel) {
-        hardwarePreview.playerLEDBrightness = level
-        hidMonitor.sendPlayerLEDBrightness(level.rawValue) { [weak self] errMsg in
-            Task { @MainActor [weak self] in
-                self?.hardwarePreview.lastOutputError = errMsg
-            }
         }
     }
 
